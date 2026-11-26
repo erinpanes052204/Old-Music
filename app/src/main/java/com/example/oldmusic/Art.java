@@ -110,7 +110,7 @@ class Art {
         if (b != null) { iv.setImageBitmap(b); return; }
         iv.setImageBitmap(null);
         new AsyncTask<Void, Void, Bitmap>() {
-            protected Bitmap doInBackground(Void... v) { return k.equals(iv.getTag()) ? banner(iv.getContext(), s, w, h) : null; }
+            protected Bitmap doInBackground(Void... v) { return k.equals(iv.getTag()) ? Art.banner(iv.getContext(), s, w, h) : null; }
             protected void onPostExecute(Bitmap r) { if (r != null && k.equals(iv.getTag())) iv.setImageBitmap(r); }
         }.execute();
     }
@@ -124,7 +124,7 @@ class Art {
         if (b != null) { iv.setImageBitmap(b); return; }
         iv.setImageBitmap(null);
         new AsyncTask<Void, Void, Bitmap>() {
-            protected Bitmap doInBackground(Void... v) { return k.equals(iv.getTag()) ? get(iv.getContext(), s, px, album) : null; } // skip rows already scrolled past
+            protected Bitmap doInBackground(Void... v) { return k.equals(iv.getTag()) ? Art.get(iv.getContext(), s, px, album) : null; } // skip rows already scrolled past
             protected void onPostExecute(Bitmap r) { if (r != null && k.equals(iv.getTag())) iv.setImageBitmap(r); }
         }.execute();
     }

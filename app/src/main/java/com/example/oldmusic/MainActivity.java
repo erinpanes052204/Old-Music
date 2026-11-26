@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
 import android.os.*;
+import android.media.MediaScannerConnection;
 import android.provider.MediaStore;
 import android.text.*;
 import android.view.*;
@@ -17,6 +18,8 @@ import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.*;
 import java.util.*;
+import java.io.File;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends Activity {
     static final int BLACK = 0xFF000000;
@@ -30,7 +33,7 @@ public class MainActivity extends Activity {
     MusicService svc; Handler h = new Handler();
     FrameLayout root; LinearLayout main, mini, header, plBlock, plRow, fBlock; ScrollView player, settings;
     GridView grid; DragList list; EditText search;
-    int dragPos = -1, edge, bw, bh; boolean dropping; float lastY; TextView fEdit; Eq eq; ImageView banner; Song lastSong;
+    int dragPos = -1, edge, bw, bh; boolean dropping, scanning, reportScan; TextView scanNote, scanBtn; float lastY; TextView fEdit; Eq eq; ImageView banner; Song lastSong;
     TextView empty, fTitle, songsLabel, pTitle, pArtist, pAlbum, pEl, pTot, navSL, navAL, mTitle, mArtist;
     Ico navS, navA, mPlay, bigPlay, pShuf, pRep; ImageView mArt, pArt; SeekBar sb;
     String fAlbum, fPl, q = "", pickKey; BaseAdapter albumsA, songsA;
@@ -239,7 +242,7 @@ public class MainActivity extends Activity {
                 if (((Boolean) r.getTag()).booleanValue() != drg) { r.setBackground(rr(drg ? SURF2 : SURF, dp(12))); r.setTag(Boolean.valueOf(drg)); }
                 Song s = Lib.shown.get(i);
                 ((TextView) c.getChildAt(0)).setText(s.title); ((TextView) c.getChildAt(1)).setText(s.artist);
-                ((TextView) c.getChildAt(0)).setTextColor(svc != null && svc.song() == s ? HL : TEXT);
+                ((TextView) c.getChildAt(0)).setTextColor(svc != null && svc.song() != null && svc.song().path.equals(s.path) ? HL : TEXT);
                 ((TextView) r.getChildAt(3)).setText(fmt(s.dur));
                 Art.load((ImageView) r.getChildAt(1), s, dp(48));
                 return w;
@@ -566,6 +569,10 @@ public class MainActivity extends Activity {
             f.setOnClickListener(v -> cfg("font", k));
             LinearLayout.LayoutParams fp = lp(-2, -2, 0); fp.bottomMargin = dp(8); c.addView(f, fp);
         }
+        c.addView(sec("Library"));
+        scanBtn = pill("Rescan music", true); scanBtn.setOnClickListener(v -> rescan()); c.addView(scanBtn);
+        scanNote = tv("Looks for new songs on this phone and refreshes your lists.", 13, MUTE, false);
+        scanNote.setSingleLine(false); scanNote.setPadding(0, dp(8), 0, 0); c.addView(scanNote);
         TextView note = tv("Hold a song or album to change its cover. Covers are saved on this phone.", 13, MUTE, false);
         note.setSingleLine(false); note.setPadding(0, dp(24), 0, 0); c.addView(note);
     }
@@ -577,6 +584,59 @@ public class MainActivity extends Activity {
         if (k.equals("dark")) e.putBoolean("dark", val == 1); else e.putInt(k, val);
         e.commit(); build(); openSettings(false);
     }
+
+    // ---------- rescan: ask the phone to index new songs, then reload the lists ----------
+    static final String[] EXT = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wav", ".wma", ".amr", ".mka"};
+
+    ArrayList<File> roots() { // phone storage plus any SD card
+        ArrayList<File> r = new ArrayList<>();
+        r.add(Environment.getExternalStorageDirectory());
+        if (Build.VERSION.SDK_INT >= 19) {
+            for (File f : getExternalFilesDirs(null)) {
+                if (f == null) continue;
+                String p = f.getAbsolutePath(); int i = p.indexOf("/Android/");
+                if (i > 0) { File root = new File(p.substring(0, i)); if (!r.contains(root)) r.add(root); }
+            }
+        }
+        return r;
+    }
+
+    void walk(File dir, int depth, HashSet<String> known, ArrayList<String> out) {
+        File[] fs = dir.listFiles();
+        if (fs == null || depth > 12 || new File(dir, ".nomedia").exists()) return;
+        for (File f : fs) {
+            String n = f.getName();
+            if (f.isDirectory()) {
+                if (!n.startsWith(".") && !n.equals("Android") && !n.equals("Ringtones") && !n.equals("Notifications") && !n.equals("Alarms")) walk(f, depth + 1, known, out);
+            } else {
+                String l = n.toLowerCase();
+                for (String e : EXT) if (l.endsWith(e)) { if (!known.contains(f.getAbsolutePath())) out.add(f.getAbsolutePath()); break; }
+            }
+        }
+    }
+
+    void rescan() {
+        if (scanning) return;
+        scanning = true; scanBtn.setAlpha(.5f); scanNote.setText("Scanning... this can take a minute.");
+        final HashSet<String> known = new HashSet<>(Lib.byPath.keySet());
+        new AsyncTask<Void, Void, String[]>() {
+            protected String[] doInBackground(Void... v) {
+                ArrayList<String> todo = new ArrayList<>();
+                for (File r : roots()) walk(r, 0, known, todo);
+                for (String p : known) if (!new File(p).exists()) todo.add(p); // deleted files: the phone drops them from its list
+                return todo.toArray(new String[0]);
+            }
+            protected void onPostExecute(String[] paths) {
+                if (isFinishing()) return;
+                if (paths.length == 0) { finishScan(); return; }
+                final AtomicInteger left = new AtomicInteger(paths.length);
+                MediaScannerConnection.scanFile(MainActivity.this, paths, null, (path, uri) -> { if (left.decrementAndGet() == 0) runOnUiThread(() -> finishScan()); });
+                h.postDelayed(() -> finishScan(), 90000); // safety net so it never gets stuck on "Scanning"
+            }
+        }.execute();
+    }
+
+    void finishScan() { if (isFinishing() || !scanning) return; scanning = false; reportScan = true; load(); }
 
     // ---------- navigation ----------
     void openPlayer() {
@@ -637,6 +697,11 @@ public class MainActivity extends Activity {
                 for (Song s : all) { Lib.byPath.put(s.path, s); if (seen.add(s.album)) Lib.albums.add(s); }
                 sortAlbums();
                 empty.setVisibility(all.isEmpty() ? View.VISIBLE : View.GONE);
+                if (reportScan) {
+                    reportScan = false;
+                    if (scanNote != null) scanNote.setText("Done. " + all.size() + " songs in your library.");
+                    if (scanBtn != null) scanBtn.setAlpha(1f);
+                }
                 applyFilter();
             }
         }.execute();

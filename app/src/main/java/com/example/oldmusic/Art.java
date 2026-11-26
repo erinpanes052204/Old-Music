@@ -48,6 +48,14 @@ class Art {
         return b;
     }
 
+    static Bitmap circle(Bitmap b, int px) {
+        Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new BitmapShader(b.getWidth() == px ? b : Bitmap.createScaledBitmap(b, px, px, true), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        new Canvas(out).drawCircle(px / 2f, px / 2f, px / 2f, p);
+        return out;
+    }
+
     static Bitmap tile(Song s, int px) {
         Bitmap bm = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bm);

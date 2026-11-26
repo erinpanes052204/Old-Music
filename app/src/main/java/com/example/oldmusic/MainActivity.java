@@ -510,8 +510,8 @@ public class MainActivity extends Activity {
         pv.setOnClickListener(v -> { if (svc != null) svc.prev(); });
         nx.setOnClickListener(v -> { if (svc != null) svc.next(); });
         bigPlay.setOnClickListener(v -> { if (svc != null) svc.toggle(); });
-        pShuf.setOnClickListener(v -> { if (svc != null) { svc.shuffle = !svc.shuffle; refresh(); } });
-        pRep.setOnClickListener(v -> { if (svc != null) { svc.repeat = !svc.repeat; refresh(); } });
+        pShuf.setOnClickListener(v -> { if (svc != null) { svc.shuffle = !svc.shuffle; svc.update(); } });
+        pRep.setOnClickListener(v -> { if (svc != null) { svc.repeat = !svc.repeat; svc.update(); } });
     }
 
     void refresh() {

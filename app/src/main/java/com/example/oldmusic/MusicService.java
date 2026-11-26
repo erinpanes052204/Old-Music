@@ -8,6 +8,7 @@ import android.os.*;
 public class MusicService extends Service implements MediaPlayer.OnCompletionListener, AudioManager.OnAudioFocusChangeListener {
     public class B extends Binder { MusicService svc() { return MusicService.this; } }
 
+    static MusicService inst; // lets the home-screen widget see the player
     MediaPlayer mp;
     int cur = -1;
     boolean ready, shuffle, repeat;
@@ -17,6 +18,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     @Override public IBinder onBind(Intent i) { return new B(); }
 
     @Override public void onCreate() {
+        inst = this;
         mp = new MediaPlayer();
         mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK); // keeps playing with the screen off
         mp.setOnCompletionListener(this);
@@ -27,11 +29,12 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     @Override public int onStartCommand(Intent i, int f, int id) {
         String a = i == null ? null : i.getAction();
         if ("t".equals(a)) toggle(); else if ("n".equals(a)) next(); else if ("p".equals(a)) prev();
+        else if ("s".equals(a)) { shuffle = !shuffle; update(); } else if ("r".equals(a)) { repeat = !repeat; update(); }
         return START_NOT_STICKY;
     }
 
     @Override public void onTaskRemoved(Intent i) { if (!playing()) stopSelf(); }
-    @Override public void onDestroy() { mp.release(); stopForeground(true); }
+    @Override public void onDestroy() { mp.release(); stopForeground(true); inst = null; Panel.refreshWidgets(this, null); }
 
     Song song() { return cur >= 0 && cur < Lib.queue.size() ? Lib.queue.get(cur) : null; }
     boolean playing() { return ready && mp.isPlaying(); }
@@ -69,6 +72,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
         Song s = song();
         if (s != null) startForeground(1, build(s));
         if (onChange != null) onChange.run();
+        Panel.refreshWidgets(this, this);
     }
 
     PendingIntent act(String a) {
@@ -77,13 +81,9 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
 
     Notification build(Song s) {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "m") : new Notification.Builder(this);
-        boolean pl = playing();
-        b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(s.title).setContentText(s.artist)
-         .setLargeIcon(Art.get(this, s, 256)).setOngoing(true)
-         .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT))
-         .addAction(android.R.drawable.ic_media_previous, "Prev", act("p"))
-         .addAction(pl ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, pl ? "Pause" : "Play", act("t"))
-         .addAction(android.R.drawable.ic_media_next, "Next", act("n"));
+        // the notification uses the same panel as the home-screen widget
+        b.setSmallIcon(android.R.drawable.ic_media_play).setOngoing(true).setContent(Panel.build(this, this))
+         .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT));
         return b.build();
     }
 }

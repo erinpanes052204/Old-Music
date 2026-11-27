@@ -2,6 +2,15 @@ apply plugin: 'com.android.application'
 android {
     namespace 'com.example.oldmusic'
     compileSdk 33
+    // Same signing key for every build, so a new APK installs over the old one and keeps your data
+    signingConfigs {
+        debug {
+            storeFile file('debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     defaultConfig {
         applicationId 'com.example.oldmusic'
         minSdk 16

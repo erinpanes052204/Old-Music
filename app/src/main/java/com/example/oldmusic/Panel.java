@@ -15,13 +15,13 @@ import android.widget.RemoteViews;
 
 // Builds the one panel (disc + song name + buttons) used by BOTH the widget and the notification
 class Panel {
-    static RemoteViews build(Context c, MusicService s) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
+    static RemoteViews build(Context c, MusicService s, boolean notif) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), notif ? R.layout.widget_notif : R.layout.widget);
         Song song = s == null ? null : s.song();
         boolean pl = s != null && s.playing();
         float d = c.getResources().getDisplayMetrics().density;
         int acc = MainActivity.ACC[c.getSharedPreferences("cfg", Context.MODE_PRIVATE).getInt("acc", 0)];
-        int px = (int) (34 * d), white = 0xFFFFFFFF, dim = 0x99FFFFFF;
+        int px = (int) ((notif ? 34 : 28) * d), white = 0xFFFFFFFF, dim = 0x99FFFFFF;
 
         String a = song == null ? "Old Music" : song.title, b = song == null ? "   Tap to open" : "   " + song.artist;
         SpannableStringBuilder t = new SpannableStringBuilder(a);
@@ -30,7 +30,7 @@ class Panel {
         rv.setTextViewText(R.id.w_title, t);
 
         if (song == null) rv.setImageViewResource(R.id.w_art, R.mipmap.ic_launcher);
-        else { int ap = (int) (30 * d); rv.setImageViewBitmap(R.id.w_art, Art.circle(Art.get(c, song, ap), ap)); }
+        else { int ap = (int) ((notif ? 30 : 26) * d); rv.setImageViewBitmap(R.id.w_art, Art.circle(Art.get(c, song, ap), ap)); }
         // the ring only spins while music plays (hidden views don't animate, so no battery use when paused)
         rv.setViewVisibility(R.id.w_spin, pl ? View.VISIBLE : View.GONE);
         rv.setViewVisibility(R.id.w_ring, pl ? View.GONE : View.VISIBLE);
@@ -64,6 +64,6 @@ class Panel {
     static void refreshWidgets(Context c, MusicService s) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, MusicWidget.class));
-        if (ids != null && ids.length > 0) m.updateAppWidget(ids, build(c, s));
+        if (ids != null && ids.length > 0) m.updateAppWidget(ids, build(c, s, false));
     }
 }

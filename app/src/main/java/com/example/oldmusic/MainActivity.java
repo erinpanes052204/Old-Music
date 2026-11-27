@@ -251,7 +251,12 @@ public class MainActivity extends Activity {
         list.setAdapter(songsA);
         list.setOnItemClickListener((p, v, i, id) -> {
             int k = i - list.getHeaderViewsCount();
-            if (svc != null && k >= 0 && k < Lib.shown.size()) { Lib.queue = new ArrayList<>(Lib.shown); svc.play(k); }
+            if (svc != null && k >= 0 && k < Lib.shown.size()) {
+                // the play queue is the whole list you are browsing, not just what the search box left on screen
+                ArrayList<Song> base = context(); Song sel = Lib.shown.get(k);
+                int at = q.length() == 0 ? k : base.indexOf(sel);
+                if (at >= 0) { Lib.queue = base; svc.play(at); }
+            }
         });
         list.setOnItemLongClickListener((p, v, i, id) -> {
             int k = i - list.getHeaderViewsCount();
@@ -260,13 +265,20 @@ public class MainActivity extends Activity {
         });
     }
 
+    // The songs in the list you're browsing (all songs, one album or one playlist), ignoring the search box
+    ArrayList<Song> context() {
+        ArrayList<Song> out = new ArrayList<>();
+        List<Song> src = fPl != null ? plSongs(fPl) : Lib.all;
+        for (Song s : src) if (fAlbum == null || s.album.equals(fAlbum)) out.add(s);
+        if (fAlbum != null && fPl == null) orderAlbum(out, fAlbum);
+        return out;
+    }
+
     boolean match(Song s) { return q.length() == 0 || s.hay.contains(q) || (Lib.names.containsKey(s.album) && Lib.disp(s.album).toLowerCase().contains(q)); }
 
     void applyFilter() {
         Lib.shown = new ArrayList<>(); Lib.albumsShown = new ArrayList<>();
-        List<Song> src = fPl != null ? plSongs(fPl) : Lib.all;
-        for (Song s : src) if ((fAlbum == null || s.album.equals(fAlbum)) && match(s)) Lib.shown.add(s);
-        if (fAlbum != null && fPl == null) orderAlbum(Lib.shown, fAlbum);
+        for (Song s : context()) if (match(s)) Lib.shown.add(s);
         for (Song s : Lib.albums) if (match(s)) Lib.albumsShown.add(s);
         boolean f = fAlbum != null || fPl != null;
         fBlock.setVisibility(f ? View.VISIBLE : View.GONE); fTitle.setText(f ? (fPl != null ? fPl : Lib.disp(fAlbum)) : ""); fEdit.setVisibility(fAlbum != null ? View.VISIBLE : View.GONE);
@@ -510,7 +522,7 @@ public class MainActivity extends Activity {
         pv.setOnClickListener(v -> { if (svc != null) svc.prev(); });
         nx.setOnClickListener(v -> { if (svc != null) svc.next(); });
         bigPlay.setOnClickListener(v -> { if (svc != null) svc.toggle(); });
-        pShuf.setOnClickListener(v -> { if (svc != null) { svc.shuffle = !svc.shuffle; svc.update(); } });
+        pShuf.setOnClickListener(v -> { if (svc != null) svc.toggleShuffle(); });
         pRep.setOnClickListener(v -> { if (svc != null) { svc.repeat = !svc.repeat; svc.update(); } });
     }
 

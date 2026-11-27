@@ -4,10 +4,12 @@ import android.app.*;
 import android.content.*;
 import android.media.*;
 import android.os.*;
+import java.util.ArrayList;
 
 public class MusicService extends Service implements MediaPlayer.OnCompletionListener, AudioManager.OnAudioFocusChangeListener {
     public class B extends Binder { MusicService svc() { return MusicService.this; } }
 
+    int[] order; int opos; ArrayList<Song> orderFor; // the shuffled play order and where we are in it
     static MusicService inst; // lets the home-screen widget see the player
     MediaPlayer mp;
     int cur = -1;
@@ -29,7 +31,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     @Override public int onStartCommand(Intent i, int f, int id) {
         String a = i == null ? null : i.getAction();
         if ("t".equals(a)) toggle(); else if ("n".equals(a)) next(); else if ("p".equals(a)) prev();
-        else if ("s".equals(a)) { shuffle = !shuffle; update(); } else if ("r".equals(a)) { repeat = !repeat; update(); }
+        else if ("s".equals(a)) toggleShuffle(); else if ("r".equals(a)) { repeat = !repeat; update(); }
         return START_NOT_STICKY;
     }
 
@@ -44,6 +46,10 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
 
     void play(int i) {
         if (i < 0 || i >= Lib.queue.size()) return;
+        if (shuffle) {
+            if (order == null || orderFor != Lib.queue || order.length != Lib.queue.size()) buildOrder(i); // new list: shuffle it, picked song first
+            else for (int k = 0; k < order.length; k++) if (order[k] == i) { opos = k; break; }
+        }
         ((AudioManager) getSystemService(AUDIO_SERVICE)).requestAudioFocus(this, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         cur = i;
         try { mp.reset(); mp.setDataSource(Lib.queue.get(i).path); mp.prepare(); mp.start(); ready = true; }
@@ -53,16 +59,41 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
 
     void toggle() { if (!ready) return; if (mp.isPlaying()) mp.pause(); else mp.start(); update(); }
 
+    // Shuffle rearranges the whole list once, like shuffling a deck of cards, so no song repeats until every song has played.
+    void buildOrder(int first) {
+        int n = Lib.queue.size();
+        order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        for (int i = n - 1; i > 0; i--) { int j = (int) (Math.random() * (i + 1)); int t = order[i]; order[i] = order[j]; order[j] = t; }
+        for (int i = 0; i < n; i++) if (order[i] == first) { int t = order[0]; order[0] = order[i]; order[i] = t; break; } // current song goes first
+        opos = 0; orderFor = Lib.queue;
+    }
+
+    void toggleShuffle() {
+        shuffle = !shuffle;
+        if (shuffle && cur >= 0) buildOrder(cur); else order = null;
+        update();
+    }
+
+    boolean orderOk(int n) { return order != null && orderFor == Lib.queue && order.length == n; }
+
     void next() {
         int n = Lib.queue.size(); if (n == 0) return;
-        int r = (cur + 1) % n;
-        if (shuffle && n > 1) do r = (int) (Math.random() * n); while (r == cur);
-        play(r);
+        if (!shuffle || n == 1) { play((cur + 1) % n); return; }
+        if (cur < 0) { buildOrder(-1); play(order[0]); return; }
+        if (!orderOk(n)) buildOrder(cur);
+        if (opos + 1 < n) { play(order[opos + 1]); return; }
+        buildOrder(-1); // reached the end: reshuffle for a new round, not starting with the song that just played
+        if (order[0] == cur) { int t = order[0]; order[0] = order[1]; order[1] = t; }
+        play(order[0]);
     }
 
     void prev() {
         int n = Lib.queue.size(); if (n == 0) return;
-        if (ready && mp.getCurrentPosition() > 3000) mp.seekTo(0); else play((cur - 1 + n) % n);
+        if (ready && mp.getCurrentPosition() > 3000) { mp.seekTo(0); return; }
+        if (!shuffle || n == 1) { play((cur - 1 + n) % n); return; }
+        if (!orderOk(n)) buildOrder(cur);
+        play(order[(opos - 1 + n) % n]); // goes back through the songs in the order they were played
     }
 
     @Override public void onCompletion(MediaPlayer m) { if (repeat) play(cur); else next(); }
@@ -82,7 +113,7 @@ public class MusicService extends Service implements MediaPlayer.OnCompletionLis
     Notification build(Song s) {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "m") : new Notification.Builder(this);
         // the notification uses the same panel as the home-screen widget
-        b.setSmallIcon(android.R.drawable.ic_media_play).setOngoing(true).setContent(Panel.build(this, this))
+        b.setSmallIcon(android.R.drawable.ic_media_play).setOngoing(true).setContent(Panel.build(this, this, true))
          .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT));
         return b.build();
     }
